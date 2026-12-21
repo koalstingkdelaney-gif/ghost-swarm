@@ -1,0 +1,38 @@
+name: GhostCorp repository integrity
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: ghostcorp-integrity-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  manifest-and-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate GhostCorp manifest
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path(".ghostcorp/repository.json")
+          d = json.loads(p.read_text(encoding="utf-8"))
+          required = ["schema_version","repository","owner","role","connection","automation","core_links","work_ledger"]
+          missing = [k for k in required if k not in d]
+          if missing: raise SystemExit("Missing keys: " + ", ".join(missing))
+          if d["owner"] != "koalstingkdelaney-gif": raise SystemExit("Unexpected owner")
+          if d["repository"] != "${{ github.event.repository.name }}": raise SystemExit("Repository mismatch")
+          if d["automation"].get("write_mode") != "pull_request_only": raise SystemExit("Unsafe write mode")
+          if d["automation"].get("paid_spend") != "disabled": raise SystemExit("Paid spend must be disabled")
+          print("Valid:", d["repository"], d["connection"]["state"])
+          PY
+      - name: Check patch integrity
+        run: git diff --check
